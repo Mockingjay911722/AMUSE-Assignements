@@ -1,4 +1,3 @@
-"""Regression checks for the published configuration. No AMUSE worker is needed."""
 import csv
 import json
 import os
