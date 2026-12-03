@@ -1,19 +1,19 @@
 # Reproducing the white-dwarf planet-survival campaign
 
-Start here to regenerate the data for the 72-case survey and its 56 follow-up configurations. SeBa evolves one star. Each SecularMultiple job follows a planet, with or without a brown dwarf, through that shared stellar history. The reference configuration schedules **214 independent integrations**. You can also run one case, change the model, or choose how much of each orbit to save.
+Start here to regenerate the data for the 72-case survey and its 56 (remember to check and change this if we add more) follow-up configurations. SeBa evolves one star. Each SecularMultiple job follows a planet, with or without a brown dwarf, through that shared stellar history. The reference configuration schedules **214 independent integrations**. You can also run one case, change the model, or choose how much of each orbit to save.
 
 ## First run
 
-Open a terminal in **`white_dwarf_project/`**. If you have an AMUSE environment, activate it. Installation instructions for a new machine are below.
+Open a terminal in **`white_dwarf_project/`**. Activate your environment that has AMUSE installed. In case you need them, installation instructions are below.
 
 ```bash
 python scripts/survival.py plan
 python scripts/survival.py pilot --suite survey --case a1_isolated a1_i60 --level n1 --age-myr 1 --jobs 2
 ```
 
-The first command lists the seven suites. The second generates the first 1 Myr of stellar evolution from scratch and runs two orbits concurrently. With the reference settings, each finishes with **78 integrated states and 11 saved rows**. The pilot goes in `data/survival_campaign/pilots/1.0Myr/`. A pilot that reaches 1 Myr has completed its test window.
+The first command lists the seven suites. The second generates the first 1 Myr of stellar evolution from scratch and runs two orbits concurrently. With the  [reference settings](../reference/run.json), each finishes with **78 integrated states and 11 saved rows**. The pilot goes in `data/survival_campaign/pilots/1.0Myr/`. A pilot that reaches 1 Myr is considered a successful test.
 
-For a small production example, the 1 au, 90° case reaches contact early. The following sequence generates the full reference star once, runs both resolutions of this case and compares them to the original CSV.
+For a small (and fast) example, the 1 au, 90° case reaches contact early. The following sequence generates the full reference star once, runs both resolutions of this case and compares them to our original CSV results to make sure we get the same outcome.
 
 ```bash
 python scripts/survival.py prepare
@@ -30,8 +30,8 @@ python scripts/survival.py collect --compare
 
 `run` prepares the star automatically if needed. By default, every command uses `data/survival_campaign/` relative to the project. To use another disk, pass the same `--output /path/to/campaign` after each command. Use `python scripts/survival.py run --help` for the available run options.
 
-## Installing on another machine
 
+## Installing on another machine
 Use **Python 3.11 or later**, NumPy, the AMUSE framework, and working **SeBa** and **SecularMultiple** community workers. The simulation uses the `sockets` channel by default. An AMUSE environment already running notebooks 01 and 06 should have both workers. The basic plan and collection commands use only the Python standard library. A storage estimate with `plan --driver` also uses NumPy.
 
 For a new installation on Linux, macOS, or Windows under WSL, start in a directory separate from the course project. The AMUSE installer detects your operating system and identifies compiler, MPI and library prerequisites. One way to select the release used for the reference work is below. Use the executable name for your installed Python 3.11+ version.
@@ -54,9 +54,11 @@ Follow the dependency instructions printed by `./setup`. Once the framework and 
 
 Return to `white_dwarf_project/` and run the short pilot above. This exercises both compiled workers. The original orbital run recorded AMUSE 2026.3.0 and NumPy 2.5.3. The native checks for this package used Python 3.12.14, AMUSE 2026.3.0 and NumPy 2.3.5 on Linux. For Conda, platform-specific setup, or a different MPI installation, use the upstream instructions. [AMUSE installation guide](https://amuse.readthedocs.io/en/latest/install/installing.html)
 
+
+
 ## Which runs are included?
 
-`configs/survival_reference.toml` defines all initial conditions and the numerical levels scheduled for each case. The six follow-up suites explore alternatives inspired by KMT-2020-BLG-0414. The adaptive suite replays the branches actually run, including all three tight refinements. Three candidates left pending in the original campaign are excluded.
+`configs/survival_reference.toml` defines all initial conditions and the numerical levels scheduled for each case. The six follow-up suites explore alternatives inspired by the interpretation of KMT-2020-BLG-0414 in [Zhang et al. (2024)](../Sources/Earth-Mass-Planet-and-Brown-dwarf.pdf). The adaptive suite replays the branches actually run, including all three tight refinements. Three candidates left pending in the original campaign are excluded.
 
 | Suite | Configurations | n1 | n2 | n2_tight | Save every |
 | --- | ---: | ---: | ---: | ---: | ---: |

@@ -4,7 +4,7 @@
 
 **How does a distant brown-dwarf companion influence the survival of an Earth-mass planet as its host star evolves into a white dwarf?**
 
-Inspired by the observed microlensing system **KMT-2020-BLG-0414L**, this project couples two AMUSE physical regimes:
+Inspired by the microlensing system **KMT-2020-BLG-0414L** described in [Zhang et al. (2024)](Sources/Earth-Mass-Planet-and-Brown-dwarf.pdf), this project couples two AMUSE physical regimes:
 
 1. **Stellar evolution (`SeBa`)**: Evolves a $1.2\,M_\odot$, $Z = 0.02$ progenitor star from the Zero-Age Main Sequence (ZAMS) through the Red Giant Branch (RGB), Asymptotic Giant Branch (AGB), and into the White Dwarf (WD) stage (`M_WD ≈ 0.5402 M☉`).
 2. **Secular & tidal orbital dynamics (`SecularMultiple`, checked against `Huayno`)**: Evolves a $1.9\,M_\oplus$ planet—isolated or perturbed by a $27\,M_{\mathrm{Jup}}$ brown-dwarf companion—under stellar mass loss, Lidov–Kozai secular perturbations (quadrupole + octupole), general relativistic precession, and equilibrium stellar/planetary tides (constant viscous timescale and evolving-envelope Hurley tides).
