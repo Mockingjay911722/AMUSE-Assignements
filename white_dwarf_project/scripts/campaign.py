@@ -18,7 +18,23 @@ def _resolution(name):
 
 def load_config(path=DEFAULT_CONFIG):
     with Path(path).expanduser().open("rb") as stream:
-        return tomllib.load(stream)
+        config = tomllib.load(stream)
+    base = config.pop("base", None)
+    if base is None:
+        return config
+    if base != "survival_reference":
+        raise ValueError("The supported base config is survival_reference.")
+    if not config.get("suites"):
+        raise ValueError("Specify at least one suite for the custom run.")
+    with DEFAULT_CONFIG.open("rb") as stream:
+        defaults = tomllib.load(stream)
+    _expect_keys(config, defaults, "campaign")
+    for section, overrides in config.items():
+        if section == "suites":
+            defaults[section] = overrides
+        else:
+            defaults[section].update(overrides)
+    return defaults
 
 
 def _number(value, name, *, positive=False):
