@@ -8,8 +8,8 @@ coupling and solver resolutions (saving ``figures/06_peak_offsets.pdf``) and
 prints any archived checkpoint summary under ``data/full_history_runs/``.
 Optional CLI flags enable live SecularMultiple replays:
   - ``--run-early-comparison``: first 50 Myr coarse vs. fine grid check (~minutes)
-  - ``--run-full-triple``: full single-case 2048/n2 replay (~4–5 hours)
-  - ``--run-pc-benchmark``: full single-case PC timing benchmark (~4–5 hours)
+  - ``--run-full-triple``: full single-case 2048/n2 replay
+  - ``--run-pc-benchmark``: fresh timed run of the full 2048/n2 triple
 
 For the complete 214-job parameter-space campaign (72-case main survey + 56
 KMT-2020-BLG-0414 follow-up configurations), use ``scripts/survival.py``.
@@ -59,12 +59,12 @@ def parse_args():
     parser.add_argument(
         "--run-full-triple",
         action="store_true",
-        help="Replay one full 2048/n2 triple case from age zero (~4–5 hours).",
+        help="Replay one full 2048/n2 triple case from age zero.",
     )
     parser.add_argument(
         "--run-pc-benchmark",
         action="store_true",
-        help="Run the full 2048/n2 triple PC timing benchmark from scratch (~4–5 hours).",
+        help="Time a fresh run of the full 2048/n2 triple.",
     )
     parser.add_argument(
         "--show",
@@ -1350,7 +1350,7 @@ def export_team_data(project_root, output_dir=None, include_pc_specs=False):
         reference_runs[label] = dict(case=case.name, run_json=run_path.as_posix(),
                                      wall_seconds=seconds, concurrency=context)
 
-    # All scratch work is outside the archived runs. Publish only a complete, newly named ZIP.
+    # All scratch work is outside the archived runs. Save only a complete ZIP under a new name.
     output = project.parent if output_dir is None else Path(output_dir).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp_dir:

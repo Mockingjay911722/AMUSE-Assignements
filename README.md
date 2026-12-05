@@ -4,10 +4,12 @@
 
 How does a distant brown-dwarf companion influence the survival of an Earth-mass planet as its host star evolves into a white dwarf? Inspired by the microlensing system KMT-2020-BLG-0414L described in [Zhang et al. (2024)](white_dwarf_project/Sources/Earth-Mass-Planet-and-Brown-dwarf.pdf).
 
-- **[Notebooks](white_dwarf_project/notebooks/README.md)** is where we did our experimentation with AMUSE and built the simulation part after part, from stellar evolution and an isolated planet through brown-dwarf dynamics, mass-loss coupling, and stellar tides. The notebook README is very informative and explains what we tested at each stage and the results we got out of it.
-- **[Pipeline scripts](white_dwarf_project/pipeline/)** are Python versions of notebooks 00–06 for rerunning those development and validation experiments. The [project guide](white_dwarf_project/README.md) covers installation, required inputs, run order, and estimated runtimes. Fine stellar tracks and optional full-history replays can take hours. Some replays require archived notebook data so running them in sequence is required
-- **[Campaign scripts](white_dwarf_project/scripts/)** are the recommended route for reproducing our final planet-survival survey. The [campaign guide](white_dwarf_project/docs/HowToRun_Planet_Survival.md#first-run) starts with a short pilot using `scripts/survival.py`, then shows how to run selected cases or the full campaign and compare the collected results with the reference data.
+
+- **[Campaign scripts](white_dwarf_project/scripts/)** are the recommended route for reproducing our final planet-survival survey. The [campaign guide](white_dwarf_project/docs/HowToRun_Planet_Survival.md) shows how to run one model or a group of parameters and compare fresh outputs with our previous results.
 - **[Survey results](white_dwarf_project/docs/Planet_Survival_Results.md)** cover the results we got from main survey and follow-up cases.
+- **[Notebooks](white_dwarf_project/notebooks/README.md)** is where we did our experimentation with AMUSE and built the simulation part after part, from stellar evolution and an isolated planet through brown-dwarf dynamics, mass-loss coupling, and stellar tides. The notebook README is very informative and explains what we tested at each stage and the results we got out of it.
+- **[Pipeline scripts](white_dwarf_project/pipeline/)** are Python versions of notebooks 00–06 for rerunning the development and validation experiments. The [project guide](white_dwarf_project/README.md) covers installation, required inputs, run order, and parallel execution. Some replays require archived notebook data.
+
 
 ## Other Coursework
 

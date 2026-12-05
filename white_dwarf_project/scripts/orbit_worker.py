@@ -90,7 +90,8 @@ def _prepare_case(folder, metadata):
 
 
 def run_job(case_dir, driver_path, spec, settings, level, history_stride, *,
-            max_outputs=25_000_000, pilot_age_Myr=None, suite=None):
+            max_outputs=25_000_000, pilot_age_Myr=None, suite=None,
+            wd_history_stride=None, wd_history_start_yr=100.0):
     """Return the checked summary. Identical invocations reuse or resume a case."""
     match = re.fullmatch(r"n([1-9][0-9]*)(_tight)?", level)
     if not match:
@@ -101,6 +102,8 @@ def run_job(case_dir, driver_path, spec, settings, level, history_stride, *,
     metadata = dict(schema="planet_survival_job_v1", case=spec["label"],
                     data_level=level, spec=spec, suite=suite or spec.get("suite"),
                     history_stride=history_stride, pilot_age_Myr=pilot_age_Myr, settings=settings)
+    if wd_history_stride is not None:
+        metadata.update(wd_history_stride=wd_history_stride, wd_history_start_yr=wd_history_start_yr)
     with case_lock(folder.parent / ".locks" / (folder.name + ".lock")):
         driver = load_driver(driver_path, spec["cfg"].get("stellar_tide_prescription") == 1,
                              pilot_age_Myr=pilot_age_Myr)
@@ -120,6 +123,7 @@ def run_job(case_dir, driver_path, spec, settings, level, history_stride, *,
                         worker_options=settings["worker_options"], limits=settings["limits"],
                         resume=True, history_stride=history_stride,
                         pilot=pilot_age_Myr is not None,
+                        wd_history_stride=wd_history_stride, wd_history_start_yr=wd_history_start_yr,
                     )
                 except BaseException:
                     traceback.print_exc()

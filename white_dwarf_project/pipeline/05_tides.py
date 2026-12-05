@@ -8,8 +8,8 @@ By default, inspects any archived AGB tidal validation results under
   - ``--run-short-tides``: 10 kyr equilibrium-tide on/off control (seconds)
   - ``--run-giant-triple``: 5 Myr frozen-giant triple comparison (minutes)
   - ``--plot-saved-agb``: plot planet–star clearance from saved AGB data
-  - ``--run-pc-benchmark``: full evolving-AGB triple benchmark (~2–3 hours;
-    requires the archived input files under ``data/tidal_runs/``)
+  - ``--run-pc-benchmark``: full evolving-AGB triple benchmark
+    (requires the archived input files under ``data/tidal_runs/``)
 
 Usage:
     python pipeline/05_tides.py
@@ -81,7 +81,7 @@ def parse_args():
     parser.add_argument(
         "--run-pc-benchmark",
         action="store_true",
-        help="Run the full evolving-AGB triple PC timing benchmark (~2+ hours).",
+        help="Time a fresh run of the full evolving-AGB triple.",
     )
     parser.add_argument(
         "--show",
@@ -1085,7 +1085,7 @@ def main():
         show_or_close(fig, args.show)
 
     # ==============================================================================
-# Optional PC benchmark · about 2 h 17 min (Kostas)
+# Optional evolving-AGB benchmark
 # ==============================================================================
     if RUN_PC_BENCHMARK:
         report_path = run_agb_benchmark(PROJECT_ROOT)

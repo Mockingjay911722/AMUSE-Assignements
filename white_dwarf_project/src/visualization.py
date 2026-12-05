@@ -3,7 +3,7 @@
 import csv
 from pathlib import Path
 
-DATADIR = Path(__file__).resolve().parents[1] / "reference"
+DATADIR = Path(__file__).resolve().parents[1] / "data"
 RESULTS_CSV = DATADIR / "planet_survival_results.csv"
 
 

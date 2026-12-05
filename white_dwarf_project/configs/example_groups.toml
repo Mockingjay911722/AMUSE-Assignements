@@ -1,0 +1,4 @@
+# Use with --groups-file configs/example_groups.toml --group compact wide
+[groups]
+compact = ["bd10.5-i40", "bd12-i40"]
+wide = ["bd40-i0", "bd40-i40"]

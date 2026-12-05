@@ -19,6 +19,7 @@ Thumbs.db
 /white_dwarf_project/data/*
 !/white_dwarf_project/data/.gitkeep
 !/white_dwarf_project/data/planet_survival_results.csv
+!/white_dwarf_project/data/geometry_time_bins.csv
 /white_dwarf_project/figures/*
 !/white_dwarf_project/figures/.gitkeep
 
