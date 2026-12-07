@@ -106,6 +106,33 @@ print(history[["age_Myr", "a_in_AU", "e_in", "clearance_AU"]][-1])
 
 </details>
 
+## Make a movie of a saved run
+
+From `white_dwarf_project/`, point `movie` at a campaign directory containing the saved orbital histories. The results CSV has one row per integration. Rendering needs the time series in `history.npy` and the run's completion records. The command renders completed surface-contact cases and runs that reached their requested white-dwarf endpoint. Pilots, model-limit stops, and unfinished runs are skipped.
+
+Inspect a saved B2 run first, then make a short preview. Inspection needs NumPy. Encoding also needs Matplotlib and the FFmpeg executable on your PATH with the `libx264` encoder. You can render on a machine without AMUSE.
+
+```bash
+python scripts/survival.py movie --output data/my_models --preset bd10.5-i40 --level n2 --inspect
+python scripts/survival.py movie --output data/my_models --preset bd10.5-i40 --level n2 \
+  --seconds 6 --fps 15 --height 540
+```
+
+The example writes `data/my_models/movies/bd10.5-i40/n2.mp4`. Defaults are 40 seconds at 30 frames/s and 1080 pixels high. Use `--movie-file PATH.mp4` for one run or `--movie-dir PATH` for a batch. Existing videos are kept unless you pass `--overwrite`. Multiple models render one at a time.
+
+For a batch, use the same `--preset`, `--group`, `--groups-file`, and `--level` selectors as for a named run. TOML campaign outputs use `--suite` and `--case`. To render on another machine, copy the campaign or point `--run-dir` at a single folder containing `history.npy`, `run.json`, `summary.json`, and `checkpoint.json`. Keep named white-dwarf continuations inside their campaign so the command can verify the match with the parent run.
+
+```bash
+python scripts/survival.py movie --output data/my_models --groups-file configs/example_groups.toml \
+  --group compact --level n2 --movie-dir figures/movies
+python scripts/survival.py movie --run-dir data/my_models/runs/bd10.5-i40/n2 \
+  --movie-file figures/bd10.5-i40.mp4
+```
+
+Both panels show the same saved age. The left panel rotates the view of the system, and the right panel looks down on the planet's orbit. The orbits show the saved semimajor axes and eccentricities. The moving dots have illustrative phases because SecularMultiple averages over each revolution. At surface contact, the planet is placed at pericentre in both views. The physical contact criterion is $a(1-e) = R_\star + R_\mathrm{p}$, up to the saved event accuracy. The displayed stellar disc has a minimum visible size. Isolated controls show only the star and planet.
+
+Playback gives brief evolutionary stages extra screen time. The stage bar gives each stage equal width, and the age readout gives the simulated time. For a contact run, a matching full stellar track can extend the stage bar past the event. The orbit stops at contact. Use `--driver /path/to/stellar_driver.npz` if you have moved the track. Short histories can lack the direction of pericentre in the orbital plane. The movie labels that direction as illustrative wherever it must be reconstructed.
+
 ## Compare a survivor with the microlensing observation
 
 After the first run finishes, score its saved `n2` trajectory at WD+100 yr. Run `collect` again to add the score to the rerun summary.

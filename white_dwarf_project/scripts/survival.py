@@ -44,13 +44,15 @@ def parse_args():
         ("run", "Run or resume selected orbit integrations."),
         ("status", "Show the state of named model jobs in an output directory."),
         ("score", "Compare completed named models to the observed geometry."),
+        ("movie", "Render saved production runs that reached surface contact or the white-dwarf endpoint."),
         ("collect", "Write a results CSV from completed production jobs."),
     ):
         cmd = sub.add_parser(name, help=help_text, description=help_text)
         if name != "catalog":
-            cmd.add_argument("--output", type=Path, help="Local output directory for this selection.")
+            cmd.add_argument("--output", type=Path, help=("Existing campaign directory containing the saved runs."
+                             if name == "movie" else "Local output directory for this selection."))
         if name not in ("catalog", "status", "score"):
-            cmd.add_argument("--config", type=Path, help="Run the grid defined in a campaign TOML.")
+            cmd.add_argument("--config", type=Path, help="Campaign TOML defining the run grid.")
         if name != "prepare":
             cmd.add_argument("--preset", action="extend", nargs="+", metavar="MODEL",
                              help="Select named models by their catalogue names or original aliases.")
@@ -59,7 +61,7 @@ def parse_args():
             cmd.add_argument("--groups-file", type=Path, help="TOML file defining reusable groups of model names.")
             cmd.add_argument("--level", action="extend", nargs="+", metavar="LEVEL",
                              help="Keep selected jobs with these coupling/solver settings.")
-        if name in ("plan", "run", "pilot", "collect"):
+        if name in ("plan", "run", "pilot", "collect", "movie"):
             cmd.add_argument("--suite", nargs="+", metavar="NAME", help="Select suites in the campaign TOML.")
             cmd.add_argument("--case", nargs="+", metavar="NAME", help="Select exact case labels in the campaign TOML.")
         if name in ("plan", "run", "pilot"):
@@ -82,6 +84,18 @@ def parse_args():
         if name == "prepare":
             cmd.add_argument("--verify-against", type=Path, metavar="DRIVER.NPZ",
                              help="Check all five stellar columns against an independent reference.")
+        if name == "movie":
+            cmd.add_argument("--run-dir", type=Path, help="Use one native run directory directly.")
+            dest = cmd.add_mutually_exclusive_group()
+            dest.add_argument("--movie-dir", type=Path, help="Directory for MP4s (campaign default: OUTPUT/movies).")
+            dest.add_argument("--movie-file", type=Path, help="Exact MP4 filename for a single selected run.")
+            cmd.add_argument("--driver", type=Path, help="Matching full stellar track for the timeline.")
+            cmd.add_argument("--inspect", action="store_true", help="Check the run and print diagnostics without encoding.")
+            cmd.add_argument("--seconds", type=float, default=40., help="Playback duration in seconds (default: 40).")
+            cmd.add_argument("--fps", type=positive_int, default=30, help="Frames per second (default: 30).")
+            cmd.add_argument("--height", type=positive_int, default=1080, help="Even frame height in pixels (default: 1080).")
+            cmd.add_argument("--title", help="Optional heading above the model parameters.")
+            cmd.add_argument("--overwrite", action="store_true", help="Replace existing MP4s.")
         if name == "score":
             cmd.add_argument("--draws", type=positive_int, help="Override the number of Monte Carlo draws recorded for the model.")
             cmd.add_argument("--seed", type=int, default=414, help="Monte Carlo seed (default: 414).")
@@ -382,7 +396,7 @@ def named_workflow(args, root):
     if (root / "campaign.json").exists():
         raise ValueError(f"{root} contains a TOML campaign. Choose a separate --output for named models.")
     from model_runner import PLAN_SCHEMA, run_models
-    if args.command in ("collect", "status", "score"):
+    if args.command in ("collect", "status", "score", "movie"):
         path = root / "plan.json"
         if not path.is_file():
             raise ValueError(f"No named runs in {root}. Supply --output pointing to your existing named run directory.")
@@ -392,11 +406,18 @@ def named_workflow(args, root):
         if args.command != "status" and plan_record["pilot_age_myr"] is not None:
             raise ValueError("This directory contains pilots. Use the production output directory.")
         registered = {(job["id"], job["data_level"]): job for job in plan_record["jobs"]}
-        if not (args.preset or args.group):
+        if args.command == "movie" and (args.preset or args.group):
+            missing = sum((job["id"], job["data_level"]) not in registered for job in jobs)
+            if missing:
+                print(f"{missing} selected job(s) are absent from this campaign's saved plan.")
+        if args.command == "movie" or not (args.preset or args.group):
             jobs = [job for job in jobs if (job["id"], job["data_level"]) in registered]
         jobs = [registered.get((job["id"], job["data_level"]), job) for job in jobs]
         if not jobs:
             raise ValueError("No registered models at the requested resolution in this directory.")
+    if args.command == "movie":
+        from make_movies import make_movies
+        return make_movies(args, root=root, jobs=jobs)
     if getattr(args, "wd_history_stride", None) is not None and not any(
         job["stage"] == "WD continuation" for job in jobs
     ):
@@ -416,13 +437,18 @@ def main():
     args = parse_args()
     named_selection = any(getattr(args, k, None) for k in ("preset", "group", "groups_file"))
     grid_selection = any(getattr(args, k, None) for k in ("suite", "case", "config"))
+    if args.command == "movie" and args.run_dir is not None:
+        if named_selection or grid_selection or args.output or args.level:
+            raise ValueError("--run-dir selects one run directly. Use it without campaign selectors or --output.")
+        from make_movies import make_movies
+        return make_movies(args)
     if named_selection and grid_selection:
         raise ValueError("Choose named models with --preset/--group or a grid with --config/--suite/--case.")
     if getattr(args, "groups_file", None) and not (args.preset or args.group or args.command == "catalog"):
         raise ValueError("Select models with --group or --preset when using --groups-file.")
     output = getattr(args, "output", None)
     root = output.expanduser().resolve() if output else None
-    if args.command == "collect" and root is None and not (grid_selection or named_selection):
+    if args.command in ("collect", "movie") and root is None and not (grid_selection or named_selection):
         if (MODEL_OUTPUT / "plan.json").is_file():
             if (DEFAULT_OUTPUT / "campaign.json").is_file():
                 raise ValueError(f"Both default run directories exist. Choose --output {MODEL_OUTPUT} "
@@ -430,12 +456,12 @@ def main():
             root = MODEL_OUTPUT
     prior_named = root is not None and (root / "plan.json").is_file()
     named = named_selection or args.command in ("catalog", "score", "status") or (
-        args.command == "collect" and root is not None and (prior_named or root == MODEL_OUTPUT))
+        args.command in ("collect", "movie") and root is not None and (prior_named or root == MODEL_OUTPUT))
     if (named and grid_selection) or (prior_named and not named):
         raise ValueError(f"Named models and TOML campaigns use separate output directories. Check --output {root}.")
     if root is None:
         root = MODEL_OUTPUT if named else DEFAULT_OUTPUT
-    if args.command not in ("plan", "catalog", "status"):
+    if args.command not in ("plan", "catalog", "status", "movie"):
         validate_output_root(root)
     if named:
         return named_workflow(args, root)
@@ -445,10 +471,13 @@ def main():
         args.max_outputs = 25_000_000
     manifest_path = root / "campaign.json"
     manifest = None
-    if args.command == "collect" and manifest_path.exists():
+    if args.command == "movie" and not manifest_path.is_file():
+        raise ValueError(f"No saved campaign in {root}. Set --output to a completed campaign, "
+                         "or use --run-dir for a single saved integration.")
+    if args.command in ("collect", "movie") and manifest_path.exists():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if manifest.get("pilot_age_Myr") is not None:
-            raise ValueError("Collect production results from the campaign root.")
+            raise ValueError("Use the production campaign root. This directory contains pilots.")
     config = (manifest["config"] if manifest and args.config is None
               else load_config(args.config or DEFAULT_CONFIG))
     if getattr(args, "channel", None):
@@ -457,6 +486,10 @@ def main():
         raise ValueError("This config differs from the one used in the output directory.")
     settings = settings_for(config)
     jobs = build_jobs(config)
+    if args.command == "movie":
+        from make_movies import make_movies
+        jobs = select_jobs(jobs, suites=args.suite, cases=args.case, levels=args.level)
+        return make_movies(args, root=root, jobs=jobs)
     if args.command == "collect":
         from collect_results import collect_results
         # Keep original job paths readable while reporting the same model identifiers

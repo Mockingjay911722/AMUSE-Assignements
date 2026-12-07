@@ -69,7 +69,7 @@ white_dwarf_project/
 │   ├── 05_tides.py                        # Step 5: Equilibrium tidal controls & evolving-AGB checks
 │   └── 06_full_history.py                 # Step 6: Full-history isolated vs. triple comparison & replay
 ├── scripts/                               # Production planet-survival and geometry scripts
-│   ├── survival.py                        # CLI to list, plan, run, collect and score models
+│   ├── survival.py                        # CLI to list, run, collect, score and animate models
 │   ├── model_catalog.py                   # Resolves presets, aliases, groups and numerical levels
 │   ├── model_runner.py                    # Schedules stellar tracks, orbits and WD continuations
 │   ├── geometry_score.py                  # Projects saved orbits onto the five observed quantities
@@ -162,7 +162,7 @@ Pass `--help` to any script (e.g., `python pipeline/01_stellar_evolution.py --he
 
 ### Workflow B — Run a planet-survival model
 
-Use the run guide to preview a model, run a short pilot, and compare a full integration with the project results. It also covers custom models, batch selection, and scoring. [First run](docs/HowToRun_Planet_Survival.md#first-run) · [Running on multiple cores](docs/HowToRun_Planet_Survival.md#running-on-multiple-cores)
+Use the run guide to preview a model, run a short pilot, and compare a full integration with the project results. It also covers custom models, batch selection, and scoring. [First run](docs/HowToRun_Planet_Survival.md#first-run) · [Running on multiple cores](docs/HowToRun_Planet_Survival.md#running-on-multiple-cores) · [Make a movie of a saved run](docs/HowToRun_Planet_Survival.md#make-a-movie-of-a-saved-run)
 
 ---
 
