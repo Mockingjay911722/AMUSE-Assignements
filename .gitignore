@@ -22,7 +22,7 @@ Thumbs.db
 !/white_dwarf_project/data/geometry_time_bins.csv
 /white_dwarf_project/figures/*
 !/white_dwarf_project/figures/.gitkeep
-
+!white_dwarf_project/figures/example_movies
 # AMUSE worker data
 /white_dwarf_project/binev.data
 /white_dwarf_project/SeBa.data
