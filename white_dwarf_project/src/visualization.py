@@ -21,19 +21,12 @@ from matplotlib.patches import Rectangle
 DATADIR = Path(__file__).resolve().parents[1] / "data"
 RESULTS_CSV = DATADIR / "planet_survival_results.csv"
 
-# Shared outcome encoding.  "disagree" cells get their flip spelled out per cell.
+# Shared outcome encoding.
 OUTCOME = {
-    "Surface contact":     dict(face="#e34948", edge="none",   hatch="",   text="contact", tc="#ffffff"),
-    "Reached WD endpoint": dict(face="#2a78d6", edge="none",   hatch="",   text="WD",      tc="#ffffff"),
-    "Model stop":          dict(face="#efede8", edge="#898781", hatch="///", text="stop",   tc="#52514e"),
-    "Settings disagree":   dict(face="#ffffff", edge="#0b0b0b", hatch="xxx", text="flip",   tc="#0b0b0b"),
-}
-
-# short labels for the n1/n2 outcome codes shown inside "disagree" cells
-_SHORT = {
-    "surface_contact": "cont",
-    "completed_window": "WD",
-    "sampled_double_averaging_limit": "stop",
+    "Surface contact":     dict(face="#e34948", edge="none",   hatch=""),
+    "Reached WD endpoint": dict(face="#2a78d6", edge="none",   hatch=""),
+    "Model stop":          dict(face="#efede8", edge="#898781", hatch="///"),
+    "Settings disagree":   dict(face="#ffffff", edge="#0b0b0b", hatch="xxx"),
 }
 
 
@@ -42,18 +35,20 @@ def load_data():
     return pd.read_csv(RESULTS_CSV)
 
 
-def _cell(ax, x, y, case_result, label=None, w=1.0, h=1.0):
+def _cell(ax, x, y, case_result, w=1.0, h=1.0):
     s = OUTCOME[case_result]
     ax.add_patch(Rectangle((x - w / 2, y - h / 2), w, h, facecolor=s["face"],
                            edgecolor=s["edge"], hatch=s["hatch"], lw=1.0, zorder=2))
-    ax.text(x, y, label if label is not None else s["text"],
-            ha="center", va="center", color=s["tc"], fontsize=8, zorder=3)
 
 
-def _flip_label(row):
-    n1 = _SHORT.get(row.n1_outcome, "?")
-    n2 = _SHORT.get(row.n2_outcome, "?")
-    return f"{n1}→{n2}"
+def _add_legend(ax):
+    """Shared categorical legend, placed to the right of the axes."""
+    handles = [Rectangle((0, 0), 1, 1, facecolor=s["face"], edgecolor=s["edge"],
+                         hatch=s["hatch"], label=name) for name, s in OUTCOME.items()]
+    ax.figure.legend(handles=handles, loc="center left", bbox_to_anchor=(0.84, 0.5),
+                     frameon=False, fontsize=8, borderaxespad=0,
+                     handlelength=1.5, handleheight=1.2)
+    ax.figure.tight_layout(rect=[0, 0, 0.80, 1])
 
 
 def _style_axes(ax):
@@ -82,8 +77,7 @@ def survey_map(data, ax=None):
 
     for _, r in sv.iterrows():
         key = "isolated" if pd.isna(r.inclination_deg) else str(int(r.inclination_deg))
-        label = _flip_label(r) if r.case_result == "Settings disagree" else None
-        _cell(ax, x_of[key], y_of[r.a0_AU], r.case_result, label=label)
+        _cell(ax, x_of[key], y_of[r.a0_AU], r.case_result)
 
     ax.set_xticks(list(x_of.values()))
     ax.set_xticklabels(["no\ncompanion"] + [f"{i}°" for i in incls], fontsize=9)
@@ -103,6 +97,7 @@ def survey_map(data, ax=None):
         f"{counts.get('Model stop', 0)} undetermined, "
         f"{counts.get('Settings disagree', 0)} resolution-dependent",
         fontsize=10)
+    _add_legend(ax)
     return ax
 
 
@@ -141,6 +136,7 @@ def tide_grid(data, ax=None):
     ax.set_aspect("equal")
     _style_axes(ax)
     ax.set_title("Isolated planet — the tide model changes the outcome", fontsize=10)
+    _add_legend(ax)
     return ax
 
 
@@ -148,8 +144,11 @@ def tide_grid(data, ax=None):
 def inclination_threshold(data, ax=None):
     """Kozai onset: outcome vs mutual inclination at fixed a0=1 au, a_out=15 au,
     tV=300 yr, across companion eccentricity and periapse angle."""
-    sub = data[(data.suite.isin(["kmt-inclinations", "kmt-eccentric"]))
-               & (data.record_type == "Numerical summary")].drop_duplicates("case")
+    sub = data[(data.suite == "orbits")
+               & (data.record_type == "Numerical summary")
+               & (data.a0_AU == 1.0)
+               & (data.initial_a_out_AU == 15.0)
+               & (data.initial_e_in < 0.01)].drop_duplicates("case")
     incls = [0, 30, 40, 50]
     rows = [("e=0.001", None), ("e=0.1 ω=0°", 0.1), ("e=0.1 ω=90°", 0.1),
             ("e=0.3 ω=0°", 0.3), ("e=0.3 ω=90°", 0.3)]
@@ -160,7 +159,7 @@ def inclination_threshold(data, ax=None):
     def row_key(r):
         e = r.initial_e_out
         w = r.initial_omega_out_deg
-        if e == 0.001:
+        if e < 0.01:
             return "e=0.001"
         return f"e={e:g} ω={int(w)}°"
 
@@ -174,8 +173,7 @@ def inclination_threshold(data, ax=None):
             r = by.get((rl, i))
             if r is None:
                 continue
-            label = _flip_label(r) if r.case_result == "Settings disagree" else None
-            _cell(ax, x_of[i], y_of[rl], r.case_result, label=label)
+            _cell(ax, x_of[i], y_of[rl], r.case_result)
 
     ax.set_xticks(list(x_of.values()))
     ax.set_xticklabels([f"{i}°" for i in incls], fontsize=9)
@@ -188,6 +186,7 @@ def inclination_threshold(data, ax=None):
     ax.set_aspect("equal")
     _style_axes(ax)
     ax.set_title("Kozai onset — engulfment begins between 40° and 50°", fontsize=10)
+    _add_legend(ax)
     return ax
 
 
@@ -197,17 +196,14 @@ def make_figures(data, figdir=None):
 
     fig, ax = plt.subplots(figsize=(11, 5.0))
     survey_map(data, ax)
-    fig.tight_layout()
     figs["survey_map"] = fig
 
-    fig, ax = plt.subplots(figsize=(8.2, 3.2))
+    fig, ax = plt.subplots(figsize=(10.5, 3.2))
     tide_grid(data, ax)
-    fig.tight_layout()
     figs["tide_grid"] = fig
 
-    fig, ax = plt.subplots(figsize=(6.5, 4.4))
+    fig, ax = plt.subplots(figsize=(10.5, 4.4))
     inclination_threshold(data, ax)
-    fig.tight_layout()
     figs["inclination_threshold"] = fig
 
     if figdir is not None:
