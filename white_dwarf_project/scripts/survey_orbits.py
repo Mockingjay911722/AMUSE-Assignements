@@ -155,12 +155,12 @@ class TidalAmuseBackend:
 
 
 class WDCheckpointBackend(TidalAmuseBackend):
+    def eccentricity_vectors(self):
+        return {f'ev_{suffix}_{axis}': float(getattr(self.remote[i], 'e_vec_'+axis))
+                for suffix, i in (('in', 3), ('out', 4)) for axis in 'xyz'}
+
     def checkpoint(self):
-        state = self.snapshot()
-        for suffix, i in (('in', 3), ('out', 4)):
-            for axis in 'xyz':
-                state[f'ev_{suffix}_{axis}'] = float(getattr(self.remote[i], 'e_vec_'+axis))
-        return state
+        return {**self.snapshot(), **self.eccentricity_vectors()}
 
     def restore(self, state):
         u = self.units
@@ -472,6 +472,29 @@ def fh_history_capacity(driver, target_count, stride):
     return min(target_count, (target_count - 1) // stride + changes + 2)
 
 
+def _wd_history_start(driver, targets, stride, offset_yr):
+    """Find the exact grid index at which the long WD run switches saved cadence."""
+    if stride is None:
+        return None
+    if type(stride) is not int or stride < 1:
+        raise ValueError("wd_history_stride must be a positive integer")
+    if not np.isfinite(offset_yr) or offset_yr < 0:
+        raise ValueError("wd_history_start_yr must be a finite nonnegative duration")
+    wd = np.flatnonzero(np.isin(driver["stellar_type"], FH_WD_TYPES))
+    if not len(wd):
+        return None
+    boundary = (float(driver["age_Myr"][wd[0]]) + offset_yr / 1e6) * 1e6
+    if boundary > targets[-1]:
+        return None
+    near = int(np.searchsorted(targets, boundary))
+    choices = (near, max(0, near - 1))
+    index = min(choices, key=lambda i: abs(targets[i] - boundary))
+    # nt=1e10 yr has an ulp of order 2 microyears.
+    if abs(targets[index] - boundary) > max(1e-8, 4 * np.spacing(boundary)):
+        raise ValueError("The WD saved-cadence boundary is missing from the coupling grid")
+    return index
+
+
 def fh_array_digest(arrays):
     digest = hashlib.sha256()
     for array in arrays:
@@ -508,7 +531,7 @@ def fh_update_extrema(extrema, row, companion):
 
 def fh_run_case(folder, driver, cfg, targets, physics, rtol=1e-14, atol=1e-16,
                 worker_options=None, limits=None, resume=False, backend_factory=None,
-                history_stride=1, pilot=False):
+                history_stride=1, pilot=False, wd_history_stride=None, wd_history_start_yr=100.0):
     folder = Path(folder).resolve()
     driver = fh_driver(driver)
     evolving_tide = cfg.get("stellar_tide_prescription", 0) == 1
@@ -528,6 +551,11 @@ def fh_run_case(folder, driver, cfg, targets, physics, rtol=1e-14, atol=1e-16,
             or not np.array_equal(targets[np.searchsorted(targets, t)], t)):
         raise ValueError("The grid must contain every driver knot and exactly cover the driver.")
     capacity = fh_history_capacity(driver, len(targets), history_stride)
+    wd_save_start = _wd_history_start(driver, targets, wd_history_stride, wd_history_start_yr)
+    if wd_save_start is not None:
+        # Include the parent endpoint, the later regularly sampled steps and any terminal event.
+        early_capacity = fh_history_capacity(driver, wd_save_start + 1, history_stride)
+        capacity = min(len(targets), early_capacity + (len(targets) - 1 - wd_save_start) // wd_history_stride + 2)
     required_positive = ("m_planet_MSun", "m_bd_MSun", "r_planet_AU", "r_bd_AU",
                          "a_in_AU", "a_out_AU", "kappa_star", "kappa_planet",
                          "tV_star_yr", "tV_planet_yr")
@@ -548,6 +576,13 @@ def fh_run_case(folder, driver, cfg, targets, physics, rtol=1e-14, atol=1e-16,
               "limits": limits, "environment": environment, "planned_outputs": len(targets)}
     inputs.update(pilot=pilot, history_stride=history_stride, driver_digest=fh_array_digest(driver.values()),
                   targets_digest=fh_array_digest((targets,)))
+    if wd_history_stride is not None:
+        inputs.update(wd_history_stride=wd_history_stride, wd_history_start_yr=wd_history_start_yr)
+        inputs["wd_eccentricity_vectors"] = True
+    # These six columns are populated only in saved WD rows of long continuations.
+    # Short jobs have both vectors in their terminal checkpoint.
+    wd_vector_columns = ([f"ev_{s}_{c}" for s in ("in", "out") for c in "xyz"]
+                         if wd_history_stride is not None else [])
     old = None
     if (folder/"run.json").is_file():
         old = json.loads((folder/"run.json").read_text())
@@ -694,7 +729,7 @@ def fh_run_case(folder, driver, cfg, targets, physics, rtol=1e-14, atol=1e-16,
                     raise RuntimeError("Stellar mass/radius transfer exceeded the working limits.")
                 if table is None:
                     table = np.lib.format.open_memmap(folder/"history.npy", mode="w+",
-                        dtype=[(key, "f8") for key in row], shape=(capacity,))
+                        dtype=[(key, "f8") for key in [*row, *wd_vector_columns]], shape=(capacity,))
                 size = index+1
                 phase_change = not phase_records or row["stellar_type"] != phase_records[-1]["stellar_type"]
                 if phase_change:
@@ -711,8 +746,16 @@ def fh_run_case(folder, driver, cfg, targets, physics, rtol=1e-14, atol=1e-16,
                     if sampled:
                         outcome, event_origin = sampled, "sampled_guard"
                 fh_update_extrema(extrema, row, physics["companion"])
-                if (index % history_stride == 0 or phase_change
+                regular_save = ((index - wd_save_start) % wd_history_stride == 0
+                                if wd_save_start is not None and index >= wd_save_start
+                                else index % history_stride == 0)
+                if (regular_save or phase_change
                         or index == len(targets) - 1 or outcome != "completed_window"):
+                    if wd_vector_columns:
+                        if row["stellar_type"] in FH_WD_TYPES:
+                            row.update(backend.eccentricity_vectors())
+                        else:
+                            row.update(dict.fromkeys(wd_vector_columns, 0.0))
                     table[saved_size] = tuple(row[key] for key in table.dtype.names)
                     saved_size += 1
                 if save_due or outcome != "completed_window":
@@ -739,6 +782,7 @@ def fh_run_case(folder, driver, cfg, targets, physics, rtol=1e-14, atol=1e-16,
                             "sampled_double_averaging_limit")
             summary.update(source_first_WD_age_Myr=(float(driver["age_Myr"][first_wd])
                                                       if first_wd is not None else None),
+                source_WD_mass_MSun=(float(driver["mass_MSun"][first_wd]) if first_wd is not None else None),
                 source_wd_bracket_start_age_Myr=(float(driver["age_Myr"][first_wd-1])
                                                  if first_wd is not None and first_wd > 0 else None),
                 within_model_domain=not any(k in outcome for k in domain_exits),
@@ -749,6 +793,8 @@ def fh_run_case(folder, driver, cfg, targets, physics, rtol=1e-14, atol=1e-16,
                 reached_requested_end=bool(outcome == "completed_window" and actual == targets[-1]),
                 phase_records=phase_records, sampled_roche_crossing=roche_record,
                 wall_seconds=wall_before+perf_counter()-started)
+            if wd_history_stride is not None:
+                summary.update(wd_history_stride=wd_history_stride, wd_history_start_yr=wd_history_start_yr)
             fh_json(folder/"summary.json", summary)
             fh_json(folder/"run.json", {"status": "completed", "inputs": inputs,
                     "n_states": size, "n_saved": saved_size, "outcome": outcome,

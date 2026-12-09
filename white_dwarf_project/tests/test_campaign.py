@@ -1,4 +1,3 @@
-"""Regression checks for the published configuration. No AMUSE worker is needed."""
 import csv
 import json
 import os
@@ -7,11 +6,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from campaign import build_jobs, load_config, select_jobs, settings_for
+from collect_results import PROJECT_RESULTS_CSV, RESULT_FIELDS, _wd_metrics, collect_results
+from model_catalog import models
 from orbit_worker import load_driver
 from survey_orbits import fh_coupling_counts
 
@@ -26,13 +28,126 @@ class ReferenceCampaign(unittest.TestCase):
         cls.config = load_config()
         cls.jobs = build_jobs(cls.config)
         cls.by_key = {identity(job): job for job in cls.jobs}
-        archive_path = ROOT / "reference/planet_survival_results.csv"
-        with archive_path.open(newline="", encoding="utf-8") as f:
-            cls.archive = list(csv.DictReader(f))
+        with PROJECT_RESULTS_CSV.open(newline="", encoding="utf-8") as f:
+            cls.project_results = list(csv.DictReader(f))
+        cls.archive = [{**r, "suite": r["legacy_suite"], "case": r["legacy_case"]}
+                       for r in cls.project_results if r["legacy_suite"]]
 
     def test_exact_reference_schedule(self):
         self.assertCountEqual(map(identity, self.jobs), map(identity, self.archive))
         self.assertEqual(len(self.by_key), 214)
+
+    def test_project_results_match_model_catalog(self):
+        keys = [(j["group"], j["model"], j["data_level"]) for j in models()]
+        self.assertCountEqual(keys, map(identity, self.project_results))
+        self.assertEqual(len(set(keys)), 284)
+        self.assertEqual(list(self.project_results[0]), RESULT_FIELDS)
+
+    def test_compare_subsets_and_older_references(self):
+        # A legacy output can compare against the merged table using its original
+        # identity. A named rerun can also compare against an older three-key CSV.
+        legacy = self.by_key["survey", "a1_i60", "n2"]
+        named = next(j for j in models() if j["legacy_case"] == legacy["case"]
+                     and j["legacy_suite"] == legacy["suite"] and j["data_level"] == "n2")
+        original = next(row for row in self.archive if identity(row) == identity(legacy))
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            stats = collect_results(root, [legacy], reference=PROJECT_RESULTS_CSV)
+            self.assertEqual((stats["pending"], stats["unmatched"]), (1, 0))
+            with stats["comparison"].open() as f:
+                self.assertEqual(list(map(identity, csv.DictReader(f))), [identity(legacy)])
+            # A mapped legacy rerun retains its old on-disk path and reports its
+            # scientific identity even when the native worker was interrupted.
+            native = root / "runs" / legacy["suite"] / legacy["case"] / "n2"
+            native.mkdir(parents=True)
+            (native / "run.json").write_text(json.dumps({"status": "interrupted"}))
+            mapped = {k: v for k, v in named.items() if k != "id"}
+            stats = collect_results(root, [mapped], reference=PROJECT_RESULTS_CSV)
+            self.assertEqual((stats["incomplete"], stats["unmatched"]), (1, 0))
+            with stats["comparison"].open() as stream:
+                comparison, = csv.DictReader(stream)
+            self.assertEqual(identity(comparison), (named["group"], named["model"], "n2"))
+            self.assertEqual(comparison["status"], "interrupted")
+            path = root / "historical.csv"
+            with path.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=["suite", "case", "data_level", "record_type", "outcome"],
+                                        extrasaction="ignore")
+                writer.writeheader()
+                writer.writerow(original)
+            stats = collect_results(root, [named], reference=path)
+            self.assertEqual((stats["pending"], stats["unmatched"]), (1, 0))
+
+    def test_named_completed_record_and_score(self):
+        job = next(j for j in models() if j["alias"] == "B2" and j["data_level"] == "n2")
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            folder = root / "runs" / job["id"] / "n2"
+            folder.mkdir(parents=True)
+            note = root / "jobs" / job["id"] / "n2.json"
+            note.parent.mkdir(parents=True)
+            note.write_text(json.dumps({"status": "completed"}))
+            (folder / "job.json").write_text(json.dumps(dict(case=job["spec"]["label"], data_level="n2",
+                                                              suite=job["suite"], spec=job["spec"])))
+            record = dict(n_states=20, n_saved=3, status="completed", outcome="completed_window",
+                          inputs={"cfg": job["spec"]["cfg"]})
+            summary = dict(n_states=20, n_saved=3, outcome="completed_window", reached_wd_endpoint=True,
+                           within_model_domain=True, reached_requested_end=True, end_age_Myr=6500.,
+                           minimum_sampled_clearance_AU=.04, sampled_emax=.1, final_a_in_AU=2.1, final_e_in=.1,
+                           final_a_out_AU=22., final_e_out=.001, source_WD_mass_MSun=.54)
+            (folder / "run.json").write_text(json.dumps(record))
+            (folder / "summary.json").write_text(json.dumps(summary))
+            (root / "geometry_scores.csv").write_text(
+                "run_id,data_level,status,window,score,mc_relative_error,all_1sigma_hits,draws\n"
+                f"{job['id']},n2,scored,endpoint,0.42,0.02,1,1000\n")
+            stats = collect_results(root, [job], reference=PROJECT_RESULTS_CSV)
+            self.assertEqual((stats["completed"], stats["compared"], stats["outcome_mismatches"]), (1, 1, 0))
+            with stats["csv"].open() as stream:
+                row, = csv.DictReader(stream)
+            self.assertEqual(identity(row), (job["group"], job["model"], "n2"))
+            self.assertEqual((row["geometry_score"], row["geometry_hits"]), ("0.42", "1"))
+            self.assertAlmostEqual(float(row["final_q_in_AU"]), 1.89)
+            with stats["comparison"].open() as stream:
+                compared, = csv.DictReader(stream)
+            self.assertEqual(compared["outcome_matches"], "True")
+            self.assertAlmostEqual(float(compared["delta_WD_mass_MSun"]), .54 - .5402237592911248)
+
+    def test_wd_statistics_use_only_the_populated_wd_interval(self):
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            dtype = [(k, "f8") for k in ("time_yr", "e_in", "q_in_AU", "stellar_type")]
+            history = np.zeros(7, dtype=dtype)
+            history[:4] = [(0, .99, .1, 1), (100, .1, 1.8, 11),
+                           (110, .3, 1.4, 11), (140, .3, 1.4, 11)]
+            np.save(folder / "history.npy", history)
+            summary = dict(phase_records=[dict(time_yr=100, stellar_type=11)],
+                           n_saved=4, end_time_yr=140, reached_wd_endpoint=True)
+            metrics = _wd_metrics(folder, summary, duration=40)
+            self.assertEqual(metrics["wd_sample_count"], 3)
+            self.assertAlmostEqual(metrics["wd_time_fraction_e_lt_0p2"], 5 / 40)
+            self.assertEqual(metrics["wd_e_max"], .3)
+            self.assertEqual(metrics["wd_sampled_min_pericentre_AU"], 1.4)
+            self.assertEqual(metrics["wd_max_sample_gap_yr"], 30)
+            with self.assertRaisesRegex(ValueError, "Recorded WD interval"):
+                _wd_metrics(folder, summary, duration=50)
+
+    def test_project_results_tables_cannot_be_overwritten(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            results_csv = root / "data" / "planet_survival_results.csv"
+            results_csv.parent.mkdir()
+            results_csv.write_text("project results")
+            output = root / "rerun"
+            output.mkdir()
+            (output / results_csv.name).symlink_to(results_csv)
+            alias = root / "alias"
+            alias.symlink_to(results_csv.parent, target_is_directory=True)
+            with patch("collect_results.PROJECT_RESULTS_CSV", results_csv):
+                for destination in (results_csv.parent, alias, output):
+                    with self.subTest(destination=destination), self.assertRaises(ValueError):
+                        collect_results(destination, [])
+                self.assertEqual(results_csv.read_text(), "project results")
 
     def test_historical_save_cadence(self):
         for row in self.archive:
