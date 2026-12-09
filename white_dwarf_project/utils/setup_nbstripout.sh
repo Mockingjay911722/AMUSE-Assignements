@@ -12,7 +12,7 @@
 #        conda activate Amuse-env        # <- your env name
 #   2. cd to the root of a git repository.
 #   3. Run:
-#        bash setup_nbstripout.sh
+#        bash white_dwarf_project/utils/setup_nbstripout.sh
 #   4. Review and commit:
 #        git status
 #        git diff --cached --stat
@@ -32,6 +32,10 @@
 #      clean filter, so outputs + execution counts that were already committed
 #      are stripped from the index in one go.
 set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(git -C "$script_dir" rev-parse --show-toplevel)"
+cd -- "$repo_root"
 
 # --- 1. Install nbstripout into the active environment -----------------------
 echo ">> Installing nbstripout..."

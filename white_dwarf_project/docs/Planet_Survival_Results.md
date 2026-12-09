@@ -1,5 +1,7 @@
 ## Full-history planet survival results
 
+The [combined results and CSV column guide](#combined-results-and-csv-column-guide) cover all 284 integrations. The tables immediately below describe the original survey and its 56 follow-up cases.
+
 The 72-case survey varies the planet's starting distance and the angle between the two orbits (planet and brown dwarf). The 56 follow-up cases use smaller grids to see what changes when we vary the tides or the brown dwarf's orbit. These are full-history runs (like in notebook 06) with the same SeBa stellar track for a 1.2 M☉ star at Z = 0.02. The planet is about 1.9 Earth masses and the companion, where included, is about 27 Jupiter masses. The `n2` runs update the orbit with the changing stellar input twice as often as `n1`. Some interesting results are:
 
 - **The tide model matters even in isolation.** At 1 au, the planet reaches the white dwarf with a constant stellar viscous timescale of 300 yr and reaches the stellar surface with evolving-envelope Hurley tides (These, as I understand them, are differential tides, like the bulging and receding that happens to the earth, most noticably the ocean in the equator due to the influence of the moon). Both outcomes agree at the two coupling grids.
@@ -210,6 +212,135 @@ The stellar tide responds to the changing stellar structure. Every case tested h
 
 </details>
 
-### Data file
+### Constraints from the additional runs
 
-The CSV has 128 unique cases. It includes 208 numerical summary rows across the available resolutions and six additional outcome-only records from the refinement checks. The file includes sampled extrema, stop ages, contact-age differences and final orbital elements where the campaign reports them. The orbit histories and worker logs are stored separately on the run machine. Find it in **/data/planet_survival_results.csv**
+The next 63 integrations tested 27 new starting configurations at both `n1` and `n2`, two numerical refinements and seven longer WD evolutions. Fourteen of the 27 configurations reached WD age 100 yr and 13 reached surface contact. Every pair agreed on this outcome. The final seven integrations tested two wider companion orbits, a 1 Myr extension of the best-scoring short model, and a lighter stellar track for that orbit. The 70 integrations all have measured outcomes.
+
+- **Initial orbit.** For the 1.2 M☉, `Z = 0.02` model with a planet initially at 1 au, a nearly circular 15 au companion and a constant 300 yr stellar viscous time, 40° survived and 42°, 44°, 46° and 48° reached contact. That brackets a change between two tested starting inclinations. Holding inclination at 40° and changing the initial planet distance gave contact at 0.90 au and survival at 0.95 au. Increasing the initial planet eccentricity from 0.001 to 0.1 led to contact at 40°, while the coplanar case at 0.1 survived.
+- **Stellar mass, metallicity and tides.** At fixed 1.1 M☉ initial mass with a planet at 1 au, a 15 au companion at 40° and the same 300 yr timescale, all three metallicities survived. The remnant masses were 0.5470, 0.5268 and 0.5176 M☉ at `Z = 0.01, 0.02, 0.03`, respectively. The matched evolving-envelope tide models at `Z = 0.02` and 0.03 both reached contact. These are predictions conditional on the adopted SeBa tracks and tide prescription.
+- **Resolution and eccentricity.** In the 40° configuration with outer eccentricity 0.3 and initial outer argument of periapse 0°, `n1` gave contact and `n2` reached the WD. Both `n4` and `n4_tight` reached the WD. Their final planet eccentricities were 0.0618 and 0.1045. Survival was reproducible at the finer settings, while the precise endpoint eccentricity was sensitive to the solver settings.
+
+#### Connecting a survivor to the microlensing observation
+
+The favored wide-NE solution supplies two sky-projected separations (planet 2.07 au, brown dwarf 22.3 au), a directed sky angle (−0.737 rad) and two components of the planet's projected motion (−0.08 au/yr and +0.27 rad/yr, in the light-curve convention). The sky angle is measured **between the two projected position vectors at the event epoch**. The angle between the orbital planes remains unconstrained by that angle alone. The observational analysis explores assumptions about the planet's eccentricity. Here `e < 0.2` is a diagnostic threshold. [Zhang et al. (2024), Table 2 and Extended Data Table 1](https://arxiv.org/abs/2409.02157) · [Zang et al. (2021), Table 4](https://arxiv.org/abs/2103.01896)
+
+For each saved orbit, the geometry calculation uses a common isotropic viewing direction and independent orbital phases uniform in mean anomaly. It averages the product of five Gaussian weights based on the marginal uncertainties reported in the microlensing studies. The calculation uses an additional importance-sampled phase to improve precision. Each hard hit counts a uniform synthetic observation inside **all five** quoted one-sigma intervals. Correlations among the fitted observables, microlensing selection effects and the population frequency of each initial orbit are outside this calculation. The score therefore ranks the tested models under these sampling assumptions.
+
+| Model at WD age 100 yr | Initial companion orbit | Score × 10⁶, `n1` | Score × 10⁶, `n2` | Five-band hits / draws, `n2` |
+| --- | --- | ---: | ---: | ---: |
+| `bd10.5-i0` | 10.5 au, 0° | 6.27 × 10⁻⁹ | 6.27 × 10⁻⁹ | 0 / 500,000 |
+| `bd10.5-i40` | 10.5 au, 40° | 8.81 | 11.60 | 17 / 2,000,000 |
+| `bd12-i40` | 12 au, 40° | 8.41 | 8.35 | 6 / 2,000,000 |
+| `bd40-i0` | 40 au, 0° | 1.89 | 1.89 | 1 / 500,000 |
+| `bd40-i40` | 40 au, 40° | 0.400 | 0.404 | 0 / 500,000 |
+| `m1.1-z0.03-bd10.5-i40` | 10.5 au, 40° | 4.89 | 9.23 | 3 / 500,000 |
+
+The 10.5 au, 40° model had the highest `n2` snapshot score among the tested candidates. Its lead over the 12 au, 40° model shrank from 39% at `n2` to 5% at `n1`. The 40 au coplanar model also produced a five-band hit. Several starting orbits can therefore reproduce the projected geometry. On the lighter track the WD mass moved from 0.5402 to 0.5176 M☉, and the 10.5 au, 40° model still produced compatible views. Both the progenitor mass and metallicity changed in that comparison.
+
+The 1 Myr continuation of the 10.5 au, 40° model ended with a planet at `a = 2.063 au`, `e = 0.0804` and a companion at `a = 22.740 au`. Its largest sampled planet eccentricity over the **entire** evolution was 0.148. Its WD history gave 35 five-band hits in 5,000,000 draws, distributed as 8, 5, 2, 4, 3, 4, 3, 3, 1 and 2 in successive 100,000 yr bins. This shows compatible views throughout the first simulated Myr of cooling. Viewing directions and orbital phases were resampled in each bin, so the counts do not measure how often a single fixed observer would see a match.
+
+### Combined results and CSV column guide
+
+[planet_survival_results.csv](../data/planet_survival_results.csv) contains the project results for all six groups. It contains **284 rows** (278 numerical summaries and six outcome-only records), representing **165 distinct model names**. One row corresponds to one model at one numerical setting. The key `suite, case, data_level` identifies an integration. The 284 rows comprise the 214 original records and 70 later integrations. Scientific groups organize all of them together.
+
+| `suite` | Question | Result rows |
+| --- | --- | ---: |
+| `survey` | How does survival vary across the original planet-distance and inclination grid? | 144 |
+| `orbits` | How do companion separation, mutual inclination and the two initial orbits affect the result? | 63 |
+| `tides` | What changes across tidal prescriptions and friction settings? | 47 |
+| `stellar` | How do altered stellar tracks affect survival, the remnant and the geometry? | 20 |
+| `wd-evolution` | How does a surviving system evolve during the first Myr of WD cooling? | 8 |
+| `validation` | Does the resolution-sensitive eccentric-companion case survive at still finer settings? | 2 |
+
+Blank cells mean an input is inapplicable or the source did not report that measurement. A numeric zero is a measured or computed value. Initial parameters refer to the start of the full stellar history, including for a continuation. Rows with `record_type = Outcome only` preserve a historical classification without numerical measurements. The original suite and case names are retained for joining earlier result files. For new selections use the scientific group and model. See [How to run planet survival](./HowToRun_Planet_Survival.md).
+
+#### Identifiers, numerical settings and outcomes
+
+| Column | Meaning |
+| --- | --- |
+| `suite` | Scientific group from the table above. |
+| `case` | Model ID accepted by the run selector, e.g. `bd10.5-i40`. Multiple resolutions can share an ID. |
+| `data_level` | Coupling and solver setting actually used for the row. `n2` and `n4` respectively subdivide the base `n1` coupling grid by factors of two and four. The `_tight` suffix tightens the two solver tolerances by a further factor of ten. |
+| `legacy_suite` | Original suite name for one of the first 214 records. |
+| `legacy_case` | Original case label within that suite. |
+| `alias` | Short label used in the run records, e.g. `B2`. Some labels identify a single resolution or an established comparison model. |
+| `parent_model` | Short-duration model whose WD+100 yr state the long run replays at the same resolution. |
+| `comparison_model` | Model used for the specified physical or numerical comparison. A resolution check can name the same model at another level. |
+| `record_type` | `Numerical summary` for a run with measurements or `Outcome only` for an archived classification. |
+| `result` | Readable outcome for this row, e.g. `Surface contact`, `Reached WD endpoint` or `Model stop`. |
+| `outcome` | Integrator's stop code. Here `surface_contact` means contact, `completed_window` means the requested endpoint was reached and `sampled_double_averaging_limit` means the orbit-averaging validity threshold was crossed. |
+| `case_result` | Outcome across the available settings in the same suite and case, with `Settings disagree` when their classifications differ. |
+| `n1_outcome` | Available base-grid stop code for this suite and case. |
+| `n2_outcome` | Available doubled-grid stop code for this suite and case. |
+| `n2_tight_outcome` | Available doubled-grid stop code with tighter solver tolerances. Read `outcome` on the `n4` and `n4_tight` rows for those runs. |
+| `reported_level` | Numerical setting associated with a detailed results entry when the source provides it. `data_level` identifies the row even if this field is empty. |
+| `incomplete_levels` | Requested but unfinished levels and their statuses when collecting a run directory. Blank in the project results. |
+
+#### Physical inputs and stopping time
+
+| Column | Meaning |
+| --- | --- |
+| `initial_star_MSun` | Progenitor stellar mass, in solar masses. |
+| `Z` | Stellar metallicity as the dimensionless mass fraction in elements heavier than helium. |
+| `a0_AU` | Initial planet semimajor axis, in au. |
+| `initial_e_in` | Initial eccentricity of the planet's orbit around the star. |
+| `inclination_deg` | Initial mutual inclination of the planetary and companion orbital planes, in degrees. Blank for an isolated planet. |
+| `initial_a_out_AU` | Initial brown-dwarf semimajor axis about the inner pair's barycentre, in au. |
+| `initial_e_out` | Initial eccentricity of the brown-dwarf orbit. |
+| `initial_omega_out_deg` | Initial argument of periapse of the brown-dwarf orbit, in degrees. |
+| `tide_variant` | Named tide preset. For example, `star_tv300` uses a fixed 300 yr stellar viscous time and `hurley` uses evolving-envelope tides. |
+| `tidal_friction` | Overall switch for dissipative tides. Read the individual switches below for each body. |
+| `stellar_friction` | Whether dissipative tides act on the star. |
+| `planetary_friction` | Whether dissipative tides act on the planet. |
+| `tV_star_yr` | Stellar viscous timescale when specified as a constant, in yr. Blank for the evolving-envelope prescription. |
+| `tV_planet_yr` | Configured planetary viscous timescale, in yr. The planetary switch determines whether it acts. |
+| `requested_years_after_WD` | Target duration after the first WD state on the stellar track, in yr. A contact or model stop can precede this target. |
+| `source_first_WD_age_Myr` | Age of the first recorded WD state on the independent SeBa track, in Myr since the start of stellar evolution. |
+| `WD_mass_MSun` | Mass of the star at that first recorded WD state, in solar masses. The stellar track supplies a value even if the planet reaches contact earlier. |
+| `end_age_Myr` | Stellar age at the actual orbital integration stop, in Myr. |
+| `coupling_contact_age_difference_yr` | Absolute difference between contact ages on `n1` and `n2`, in yr, reported on the `n2` row when both reached contact. |
+| `solver_contact_age_difference_yr` | Absolute difference between contact ages on `n2` and `n2_tight`, in yr, where both reached contact and the source reports it. |
+| `integrated_states` | Number of coupled orbit states evaluated. |
+| `saved_history_rows` | Actual number of states saved to the history after applying its save cadence and event/phase saves. |
+| `wall_seconds` | Elapsed time in seconds recorded for the orbital integration. Excludes separate stellar-track preparation and geometry scoring. |
+
+#### Orbital measurements
+
+In these columns the inner orbit is the planet around the star and the outer orbit is the companion about their barycentre. For an ellipse, pericentre is $q=a(1-e)$ and apocentre is $Q=a(1+e)$. Final elements describe the **stopping state**. For a contact row in the later integrations they describe the orbit at contact. Older records supply final elements only where the original numerical summary reported them.
+
+| Column | Meaning |
+| --- | --- |
+| `minimum_sampled_clearance_AU` | Minimum sampled planet pericentre minus the sum of stellar and planetary radii, in au, over the complete run. Values very near zero are expected at contact. |
+| `age_at_minimum_clearance_Myr` | Stellar age at that minimum sampled clearance, in Myr. |
+| `sampled_emax` | Largest sampled planet eccentricity across the complete integration, including pre-WD evolution. |
+| `final_a_in_AU` | Planet semimajor axis at the stopping state, in au. |
+| `final_e_in` | Planet eccentricity at that state. |
+| `final_q_in_AU` | Planet pericentre at that state, in au. |
+| `final_Q_in_AU` | Planet apocentre at that state, in au. Capitalization distinguishes `Q` from `q`. |
+| `final_a_out_AU` | Brown-dwarf semimajor axis at the stopping state, in au. |
+| `final_e_out` | Brown-dwarf eccentricity at that state. |
+| `final_Q_out_AU` | Brown-dwarf apocentre at that state, in au. |
+| `distance_to_planet_band_AU` | Gap between the final planet radial interval `[q,Q]` and the historical comparison interval 1.9–2.3 au, in au. It equals `max(1.9 − Q, q − 2.3, 0)`. Zero means the intervals overlap. Geometry scoring below treats sky projection separately. |
+
+#### White-dwarf history and geometry
+
+WD diagnostics describe the stored WD-stage samples only. The first seven long histories include the eccentricity and pericentre diagnostics below. The selected 10.5 au continuation also provides sample coverage from its geometry output. Its summary in the results CSV contains the full-history eccentricity maximum and final orbital elements.
+
+| Column | Meaning |
+| --- | --- |
+| `wd_sample_count` | Count of stored WD states used to describe the long WD window. |
+| `wd_sampled_duration_yr` | Elapsed time between the first and last sampled WD states, in yr. |
+| `wd_max_sample_gap_yr` | Largest time interval between successive saved WD states, in yr. |
+| `wd_e_min` | Smallest sampled planet eccentricity during the WD window. |
+| `wd_e_max` | Largest sampled planet eccentricity during the WD window. |
+| `wd_sampled_min_pericentre_AU` | Smallest sampled planet pericentre during that window, in au. |
+| `wd_time_fraction_e_lt_0p2` | Fraction of sampled WD duration spent at planet eccentricity below 0.2, with linear interpolation across threshold crossings. |
+| `geometry_window` | `endpoint` uses the WD+100 yr stopping state. `wd_history` samples uniformly in elapsed time over the first 1 Myr of WD cooling. |
+| `geometry_score` | Dimensionless mean five-observable weight defined above. Higher means greater compatibility under the adopted sampling and marginal errors. |
+| `geometry_mc_relative_error` | Estimated one-standard-error Monte Carlo uncertainty of the continuous score divided by the score. It measures sampling noise. |
+| `geometry_hits` | Number of uniform synthetic observations satisfying all five one-sigma intervals together. |
+| `geometry_draws` | Number of uniform draws used for hard hits. `geometry_hits / geometry_draws` gives the five-band hit fraction. |
+
+The archive uses the endpoint estimates with the most draws for the two finalists and the full 1 Myr score for each long run. A separate WD+100 yr snapshot of a replay does not add another integration row. The archived scoring used seed 414. Forty-four of the 70 additional runs reached a WD endpoint and have scores. Blank score cells on contact rows mean the required WD geometry was never reached.
+
+[geometry_time_bins.csv](../data/geometry_time_bins.csv) contains **80 rows**, ten equal-duration bins per long integration. Join to the main table on `suite`, `case` and `data_level`. `alias` repeats the corresponding short label. `time_bin` indexes the intervals from 1 to 10. `wd_start_yr` and `wd_end_yr` give the interval boundaries in years after WD formation. `geometry_score`, `geometry_mc_relative_error`, `geometry_hits` and `geometry_draws` have the definitions above, applied to that interval alone. The ten hit counts and draw counts sum to the totals in the main row.

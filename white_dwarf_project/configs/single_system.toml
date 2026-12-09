@@ -1,0 +1,22 @@
+# Inherit the reference physics, solver and stellar sampling. This file defines
+# its own grid. Run "plan --config configs/single_system.toml --list" to inspect it.
+base = "survival_reference"
+
+[stellar]
+initial_mass_MSun = 1.2
+metallicity = 0.02
+wd_after_yr = 100.0
+
+[orbit]
+e_in = 0.001
+e_out = 0.001
+
+[suites.single_system]
+levels = ["n2"]
+history_stride = 8
+
+[[suites.single_system.groups]]
+a_in_AU = [1.0]
+a_out_AU = [10.5]
+inclinations_deg = [40]
+tV_star_yr = [300.0]
