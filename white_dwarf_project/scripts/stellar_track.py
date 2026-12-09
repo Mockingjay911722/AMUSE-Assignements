@@ -26,10 +26,14 @@ SCHEMA = "mixed_seba_driver_v1"
 
 def normalized_settings(overrides):
     """Return validated settings in a form that also round-trips through JSON."""
-    unknown = set(overrides) - DEFAULTS.keys()
+    unknown = set(overrides) - DEFAULTS.keys() - {"wd_dense_until_yr", "wd_tail_step_yr"}
     if unknown:
         raise ValueError(f"Unknown stellar settings: {sorted(unknown)}")
     settings = {**DEFAULTS, **overrides}
+    if "wd_tail_step_yr" in settings:
+        settings.setdefault("wd_dense_until_yr", 100.0)
+    elif "wd_dense_until_yr" in settings:
+        raise ValueError("wd_dense_until_yr requires wd_tail_step_yr")
     for key in ("pre_agb_refinement", "agb_refinement"):
         value = settings[key]
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
@@ -46,16 +50,27 @@ def normalized_settings(overrides):
     return {**settings, "base_steps_Myr": steps}
 
 
-def _post_wd_requests(first_wd, duration, step):
-    # Anchor to the first WD age. Repeated floating-point addition drifts across the tail.
-    end = first_wd + duration / 1e6
-    if end <= first_wd:
-        raise ValueError("wd_after_yr is too small to resolve at this stellar age")
-    for i in range(1, math.ceil(duration / step)):
-        target = first_wd + i * step / 1e6
-        if target < end:
-            yield target
-    yield end
+def _post_wd_requests(first_wd, duration, step, dense_until_yr=None, tail_step_yr=None):
+    """Keep the original dense grid through its endpoint, then sample the cooling WD."""
+    split = min(dense_until_yr, duration) if tail_step_yr is not None else duration
+    segments = [(0.0, split, step)]
+    if split < duration:
+        segments.append((split, duration, tail_step_yr))
+    previous = first_wd
+    for start, end, spacing in segments:
+        # Reference all requests to the first WD age as in the original 100-year track.
+        end_age = first_wd + end / 1e6
+        if end_age <= previous:
+            raise ValueError("The requested WD endpoint is below the available clock precision")
+        for i in range(1, math.ceil((end - start) / spacing)):
+            target = first_wd + (start + i * spacing) / 1e6
+            if target < end_age:
+                if target <= previous:
+                    raise ValueError("The requested WD cadence is below the available clock precision")
+                yield target
+                previous = target
+        yield end_age
+        previous = end_age
 
 
 def _generate(settings, channel, until_age_Myr):
@@ -111,7 +126,8 @@ def _generate(settings, channel, until_age_Myr):
             duration = settings["wd_after_yr"]
             if until_age_Myr is not None and until_age_Myr > age + duration / 1e6:
                 raise ValueError("The pilot age exceeds the configured white-dwarf endpoint")
-            wd_targets = _post_wd_requests(age, duration, settings["wd_step_yr"])
+            wd_targets = _post_wd_requests(age, duration, settings["wd_step_yr"],
+                                           settings.get("wd_dense_until_yr"), settings.get("wd_tail_step_yr"))
         else:
             wd_targets = ()
         for target in wd_targets:
@@ -177,6 +193,20 @@ def verify_track(path, reference_path):
     with np.load(path, allow_pickle=False) as archive:
         data = fh_driver({key: archive[key] for key in DRIVER_FIELDS})
     return _checked_reference(data, reference_path)
+
+
+def validate_parent_prefix(long_driver, short_driver):
+    """Check that the extended SeBa driver exactly reproduces the prepared parent's knots."""
+    with np.load(long_driver, allow_pickle=False) as long, np.load(short_driver, allow_pickle=False) as short:
+        size = len(short["time_yr"])
+        if size < 2 or len(long["time_yr"]) <= size:
+            raise ValueError("Expected the WD continuation driver to extend the complete parent track")
+        for field in (*DRIVER_FIELDS, *STELLAR_STRUCTURE_FIELDS):
+            if field in STELLAR_STRUCTURE_FIELDS and field not in short.files:
+                continue  # Older machine exports contain only the five dynamical driver columns.
+            if field not in long.files or not np.array_equal(short[field], long[field][:size]):
+                raise ValueError(f"Stellar continuation differs from parent history in {field}")
+        return float(short["time_yr"][-1])
 
 
 def _reuse(path, settings, verify_against, until_age_Myr):

@@ -1,6 +1,6 @@
 """Visualisation for the white-dwarf planet-survival campaign.
 
-Loads ``reference/planet_survival_results.csv`` and draws the three figures of the
+Loads ``data/planet_survival_results.csv`` and draws the three figures of the
 short paper, all sharing one categorical outcome encoding:
 
 * **Surface contact**  (planet engulfed)  -> red
@@ -18,7 +18,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
-DATADIR = Path(__file__).resolve().parents[1] / "reference"
+DATADIR = Path(__file__).resolve().parents[1] / "data"
 RESULTS_CSV = DATADIR / "planet_survival_results.csv"
 
 # Shared outcome encoding.  "disagree" cells get their flip spelled out per cell.

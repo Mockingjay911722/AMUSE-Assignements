@@ -1,32 +1,30 @@
-*/Snapshots/
-
-# Ignore all simulation data
-
-
-
-# Ignore unfinished notebooks
-
-
-# Python cache
+# Python and Jupyter
 __pycache__/
 *.py[cod]
-
-# Python environments
 .venv/
 venv/
-# Ignore Jupyter checkpoints
 .ipynb_checkpoints/
+/white_dwarf_project/**/.pytest_cache/
 
-# Ignore OS generated files
+# Local configuration and temporary files
+/white_dwarf_project/**/.env
+/white_dwarf_project/**/.env.*
 .DS_Store
 Thumbs.db
+*sync-conflict*
 
-
-# Ignore AMUSE generated files
-white_dwarf_project/notebooks/binev.data 
+# Generated snapshots, simulation data, and figures
+/*/Snapshots/
+/coursework/*/Snapshots/
+/white_dwarf_project/data/*
+!/white_dwarf_project/data/.gitkeep
+!/white_dwarf_project/data/planet_survival_results.csv
+!/white_dwarf_project/data/geometry_time_bins.csv
+/white_dwarf_project/figures/*
+!/white_dwarf_project/figures/.gitkeep
+!white_dwarf_project/figures/example_movies
+# AMUSE worker data
+/white_dwarf_project/binev.data
+/white_dwarf_project/SeBa.data
 /white_dwarf_project/notebooks/binev.data
 /white_dwarf_project/notebooks/SeBa.data
-white_dwarf_project/notebooks/binev.data
-white_dwarf_project/notebooks/binev.data
-
-*sync-conflict*

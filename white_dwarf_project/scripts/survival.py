@@ -13,10 +13,11 @@ import sys
 from time import perf_counter
 
 from campaign import build_jobs, DEFAULT_CONFIG, load_config, select_jobs, settings_for
+from collect_results import PROJECT_RESULTS_CSV, validate_output_root
 
 PROJECT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = PROJECT / "data" / "survival_campaign"
-REFERENCE_CSV = PROJECT / "reference" / "planet_survival_results.csv"
+MODEL_OUTPUT = PROJECT / "data" / "model_runs"
 REFERENCE_DRIVER_SHA256 = "340e5e0c992df4929dbc097d83a5a297e9ddb00899d4ff6eaeef096592f1049b"
 HISTORY_ROW_BYTES = 47 * 8  # 47 float64 columns in an orbital snapshot
 
@@ -36,40 +37,72 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (
-        ("plan", "List scheduled cases and estimate storage with an optional driver."),
-        ("prepare", "Generate and check the common SeBa history."),
+        ("catalog", "Show scientific groups or list named models and their recorded resolutions."),
+        ("plan", "Preview the selected jobs and their output settings."),
+        ("prepare", "Generate and check the common SeBa history for a campaign TOML."),
         ("pilot", "Benchmark selected orbits on a short stellar history."),
-        ("run", "Run or resume the selected case–resolution jobs."),
-        ("collect", "Write the results CSV from completed production jobs."),
+        ("run", "Run or resume selected orbit integrations."),
+        ("status", "Show the state of named model jobs in an output directory."),
+        ("score", "Compare completed named models to the observed geometry."),
+        ("movie", "Render saved production runs that reached surface contact or the white-dwarf endpoint."),
+        ("collect", "Write a results CSV from completed production jobs."),
     ):
         cmd = sub.add_parser(name, help=help_text, description=help_text)
-        cmd.add_argument("--config", type=Path, help="Campaign TOML (default: configs/survival_reference.toml).")
-        cmd.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Campaign output directory.")
+        if name != "catalog":
+            cmd.add_argument("--output", type=Path, help=("Existing campaign directory containing the saved runs."
+                             if name == "movie" else "Local output directory for this selection."))
+        if name not in ("catalog", "status", "score"):
+            cmd.add_argument("--config", type=Path, help="Campaign TOML defining the run grid.")
+        if name != "prepare":
+            cmd.add_argument("--preset", action="extend", nargs="+", metavar="MODEL",
+                             help="Select named models by their catalogue names or original aliases.")
+            cmd.add_argument("--group", action="extend", nargs="+", metavar="GROUP",
+                             help="Select scientific groups or groups from --groups-file. 'all' selects every model.")
+            cmd.add_argument("--groups-file", type=Path, help="TOML file defining reusable groups of model names.")
+            cmd.add_argument("--level", action="extend", nargs="+", metavar="LEVEL",
+                             help="Keep selected jobs with these coupling/solver settings.")
+        if name in ("plan", "run", "pilot", "collect", "movie"):
+            cmd.add_argument("--suite", nargs="+", metavar="NAME", help="Select suites in the campaign TOML.")
+            cmd.add_argument("--case", nargs="+", metavar="NAME", help="Select exact case labels in the campaign TOML.")
         if name in ("plan", "run", "pilot"):
-            cmd.add_argument("--suite", nargs="+", metavar="NAME", help="Select one or more suites.")
-            cmd.add_argument("--case", nargs="+", metavar="NAME", help="Select one or more exact case labels.")
-            cmd.add_argument("--level", nargs="+", metavar="NAME",
-                             help="Select scheduled coupling/solver levels.")
             cmd.add_argument("--history-stride", type=positive_int, metavar="N",
-                             help="Save every Nth coupling state. Default comes from each selected suite.")
+                             help="Save every Nth coupling state. Each model defaults to its recorded cadence.")
+            cmd.add_argument("--wd-history-stride", type=positive_int, metavar="N",
+                             help="For named WD continuations, save every Nth state after WD+100 yr (default: 1).")
             cmd.add_argument("--driver", type=Path, help="Use an existing stellar driver NPZ.")
         if name in ("prepare", "pilot", "run"):
-            cmd.add_argument("--channel", choices=("sockets", "mpi"), help="AMUSE channel (reference: sockets).")
+            cmd.add_argument("--channel", choices=("sockets", "mpi"), help="AMUSE worker channel.")
         if name in ("pilot", "run"):
             cmd.add_argument("--jobs", default="auto", type=worker_count, metavar="N|auto",
-                             help="Concurrent case–resolution jobs on this machine.")
-            cmd.add_argument("--max-outputs", type=positive_int, default=25_000_000,
-                             help="Maximum planned coupling states for one job (default: 25000000).")
+                             help="Concurrent jobs on this machine.")
+            cmd.add_argument("--max-outputs", type=positive_int,
+                             help="Maximum coupling states per job (named: 50 million, TOML: 25 million).")
         if name == "pilot":
             cmd.add_argument("--age-myr", type=float, default=1.0, help="Pilot endpoint in Myr (default: 1).")
-        if name == "plan":
-            cmd.add_argument("--list", action="store_true", help="Print each selected case and resolution.")
+        if name in ("plan", "catalog"):
+            cmd.add_argument("--list", action="store_true", help="Print individual model names and resolutions.")
         if name == "prepare":
             cmd.add_argument("--verify-against", type=Path, metavar="DRIVER.NPZ",
                              help="Check all five stellar columns against an independent reference.")
+        if name == "movie":
+            cmd.add_argument("--run-dir", type=Path, help="Use one native run directory directly.")
+            dest = cmd.add_mutually_exclusive_group()
+            dest.add_argument("--movie-dir", type=Path, help="Directory for MP4s (campaign default: OUTPUT/movies).")
+            dest.add_argument("--movie-file", type=Path, help="Exact MP4 filename for a single selected run.")
+            cmd.add_argument("--driver", type=Path, help="Matching full stellar track for the timeline.")
+            cmd.add_argument("--inspect", action="store_true", help="Check the run and print diagnostics without encoding.")
+            cmd.add_argument("--seconds", type=float, default=40., help="Playback duration in seconds (default: 40).")
+            cmd.add_argument("--fps", type=positive_int, default=30, help="Frames per second (default: 30).")
+            cmd.add_argument("--height", type=positive_int, default=1080, help="Even frame height in pixels (default: 1080).")
+            cmd.add_argument("--title", help="Optional heading above the model parameters.")
+            cmd.add_argument("--overwrite", action="store_true", help="Replace existing MP4s.")
+        if name == "score":
+            cmd.add_argument("--draws", type=positive_int, help="Override the number of Monte Carlo draws recorded for the model.")
+            cmd.add_argument("--seed", type=int, default=414, help="Monte Carlo seed (default: 414).")
+            cmd.add_argument("--bins", type=positive_int, default=10, help="Number of time bins for long WD runs.")
         if name == "collect":
-            cmd.add_argument("--compare", nargs="?", const=REFERENCE_CSV, type=Path, metavar="REFERENCE.CSV",
-                             help="Write signed differences from the bundled or specified reference CSV.")
+            cmd.add_argument("--compare", nargs="?", const=PROJECT_RESULTS_CSV, type=Path, metavar="REFERENCE.CSV",
+                             help="Compare reruns to the project results CSV or a specified reference.")
     return parser.parse_args()
 
 
@@ -100,7 +133,7 @@ def available_jobs():
     return max(1, min(cpus, memory_slots))
 
 
-def plan(jobs, settings, driver_path, list_jobs):
+def plan(jobs, settings, driver_path, list_jobs, *, row_bytes=HISTORY_ROW_BYTES):
     counts_by_step = {}
     if driver_path is not None:
         from orbit_worker import load_driver
@@ -127,12 +160,12 @@ def plan(jobs, settings, driver_path, list_jobs):
             rows = min(count, (count-1) // j["history_stride"] + phase_changes + 2)
             total_steps += count
             total_rows += rows
-            extra = f"  targets={count:,}  history<={rows * HISTORY_ROW_BYTES / 2**20:.1f} MiB"
+            extra = f"  targets={count:,}  history<={rows * row_bytes / 2**20:.1f} MiB"
         if list_jobs:
             print(f"{j['suite']}  {j['case']}  {j['data_level']}  stride={j['history_stride']}{extra}")
     if counts_by_step:
         print(f"All jobs reaching the supplied endpoint: {total_steps:,} coupling states; "
-              f"up to {total_rows:,} history rows ({total_rows * HISTORY_ROW_BYTES / 2**30:.2f} GiB).")
+              f"up to {total_rows:,} history rows ({total_rows * row_bytes / 2**30:.2f} GiB).")
     else:
         print("Add --list for case labels. Add --driver PATH for full-duration target and storage budgets.")
 
@@ -230,7 +263,22 @@ def stop_job(process, force=False):
             process.terminate()
 
 
-def schedule_jobs(tasks, workers, total):
+def _orbit_description(task):
+    job = task[2]
+    key = ((job["id"], job["data_level"]) if "id" in job
+           else (job["suite"], job["case"], job["data_level"]))
+    return task[0].joinpath("runs", *key), "/".join(key)
+
+
+def _orbit_result(folder):
+    record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    if record["status"] != "completed":
+        raise ValueError("worker exited before writing a completed run record")
+    return (f"{record['outcome']}  {record['n_states']:,} integrated / "
+            f"{record['n_saved']:,} saved")
+
+
+def schedule_jobs(tasks, workers, total, *, target=execute_job, describe=_orbit_description, result=_orbit_result):
     """Wait for child exits directly, including abrupt exits without a result."""
     context = multiprocessing.get_context("spawn")
     active = {}
@@ -248,11 +296,10 @@ def schedule_jobs(tasks, workers, total):
                 task = next(tasks, None)
                 if task is None:
                     break
-                job = task[2]
-                key = (job["suite"], job["case"], job["data_level"])
-                process = context.Process(target=execute_job, args=(task,))
+                folder, label = describe(task)
+                process = context.Process(target=target, args=(task,))
                 process.start()
-                active[process.sentinel] = (process, task[0].joinpath("runs", *key), "/".join(key))
+                active[process.sentinel] = (process, folder, label)
             if interrupted:
                 raise SystemExit(128 + interrupted)
             # A signal delivered only to the parent also needs to wake this loop.
@@ -264,12 +311,8 @@ def schedule_jobs(tasks, workers, total):
                     if process.exitcode != 0:
                         stop_job(process)  # Release any surviving native subprocess.
                         raise RuntimeError(f"worker exit code {process.exitcode}")
-                    # The worker commits run.json last, after its summary and final checkpoint.
-                    record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
-                    if record["status"] != "completed":
-                        raise ValueError("worker exited before writing a completed run record")
-                    print(f"[{completed}/{total}] {label}  {record['outcome']}  "
-                          f"{record['n_states']:,} integrated / {record['n_saved']:,} saved", flush=True)
+                    message = result(folder)
+                    print(f"[{completed}/{total}] {label}  {message}", flush=True)
                 except (KeyError, OSError, RuntimeError, ValueError) as exc:
                     failures += 1
                     print(f"[{completed}/{total}] FAILED {label}: {exc}", file=sys.stderr, flush=True)
@@ -319,15 +362,122 @@ def simulate(args, root, config, jobs, settings):
     return 1 if failures else 0
 
 
+def show_catalog(jobs, show_models, custom_groups=None):
+    print(f"{len(jobs)} recorded jobs across {len({job['id'] for job in jobs})} named models")
+    for group in sorted({job["group"] for job in jobs}):
+        rows = [job for job in jobs if job["group"] == group]
+        print(f"  {group:<16} {len(rows):3} jobs")
+    if custom_groups:
+        print("Saved groups: " + ", ".join(sorted(custom_groups)))
+    if show_models:
+        print("\nModel  |  group  |  resolution (historical alias where available)")
+        for model in dict.fromkeys(job["id"] for job in jobs):
+            rows = [job for job in jobs if job["id"] == model]
+            labels = [r["data_level"] + (f" ({r['alias']})" if r.get("alias") else "") for r in rows]
+            groups = ", ".join(dict.fromkeys(r["group"] for r in rows))
+            print(f"{model}  |  {groups}  |  {', '.join(labels)}")
+    else:
+        print("Use catalog --list to see names, or catalog --group GROUP --list for one group.")
+
+
+def named_workflow(args, root):
+    from model_catalog import models, select_models
+    catalog = models()
+    jobs = select_models(catalog, presets=args.preset, groups=args.group,
+                         groups_file=args.groups_file, levels=args.level)
+    if args.command == "catalog":
+        import tomllib
+        custom = {}
+        if args.groups_file:
+            with args.groups_file.expanduser().open("rb") as stream:
+                custom = tomllib.load(stream)["groups"]
+        show_catalog(jobs, args.list or bool(args.preset), custom)
+        return 0
+    if (root / "campaign.json").exists():
+        raise ValueError(f"{root} contains a TOML campaign. Choose a separate --output for named models.")
+    from model_runner import PLAN_SCHEMA, run_models
+    if args.command in ("collect", "status", "score", "movie"):
+        path = root / "plan.json"
+        if not path.is_file():
+            raise ValueError(f"No named runs in {root}. Supply --output pointing to your existing named run directory.")
+        plan_record = json.loads(path.read_text(encoding="utf-8"))
+        if plan_record.get("schema") != PLAN_SCHEMA:
+            raise ValueError(f"Unrecognized model plan in {root}.")
+        if args.command != "status" and plan_record["pilot_age_myr"] is not None:
+            raise ValueError("This directory contains pilots. Use the production output directory.")
+        registered = {(job["id"], job["data_level"]): job for job in plan_record["jobs"]}
+        if args.command == "movie" and (args.preset or args.group):
+            missing = sum((job["id"], job["data_level"]) not in registered for job in jobs)
+            if missing:
+                print(f"{missing} selected job(s) are absent from this campaign's saved plan.")
+        if args.command == "movie" or not (args.preset or args.group):
+            jobs = [job for job in jobs if (job["id"], job["data_level"]) in registered]
+        jobs = [registered.get((job["id"], job["data_level"]), job) for job in jobs]
+        if not jobs:
+            raise ValueError("No registered models at the requested resolution in this directory.")
+    if args.command == "movie":
+        from make_movies import make_movies
+        return make_movies(args, root=root, jobs=jobs)
+    if getattr(args, "wd_history_stride", None) is not None and not any(
+        job["stage"] == "WD continuation" for job in jobs
+    ):
+        raise ValueError("--wd-history-stride requires a WD continuation in the selection.")
+    return run_models(args.command, jobs, catalog, output=root, workers=getattr(args, "jobs", "auto"),
+                      pilot_age_myr=getattr(args, "age_myr", 1.0),
+                      history_stride=getattr(args, "history_stride", None),
+                      wd_history_stride=getattr(args, "wd_history_stride", None),
+                      max_outputs=getattr(args, "max_outputs", None) or 50_000_000,
+                      channel=getattr(args, "channel", None) or "sockets",
+                      driver=getattr(args, "driver", None), draws=getattr(args, "draws", None),
+                      seed=getattr(args, "seed", 414), bins=getattr(args, "bins", 10),
+                      ref=getattr(args, "compare", None), list_jobs=getattr(args, "list", False) or bool(args.preset))
+
+
 def main():
     args = parse_args()
-    root = args.output.expanduser().resolve()
+    named_selection = any(getattr(args, k, None) for k in ("preset", "group", "groups_file"))
+    grid_selection = any(getattr(args, k, None) for k in ("suite", "case", "config"))
+    if args.command == "movie" and args.run_dir is not None:
+        if named_selection or grid_selection or args.output or args.level:
+            raise ValueError("--run-dir selects one run directly. Use it without campaign selectors or --output.")
+        from make_movies import make_movies
+        return make_movies(args)
+    if named_selection and grid_selection:
+        raise ValueError("Choose named models with --preset/--group or a grid with --config/--suite/--case.")
+    if getattr(args, "groups_file", None) and not (args.preset or args.group or args.command == "catalog"):
+        raise ValueError("Select models with --group or --preset when using --groups-file.")
+    output = getattr(args, "output", None)
+    root = output.expanduser().resolve() if output else None
+    if args.command in ("collect", "movie") and root is None and not (grid_selection or named_selection):
+        if (MODEL_OUTPUT / "plan.json").is_file():
+            if (DEFAULT_OUTPUT / "campaign.json").is_file():
+                raise ValueError(f"Both default run directories exist. Choose --output {MODEL_OUTPUT} "
+                                 f"or --output {DEFAULT_OUTPUT}.")
+            root = MODEL_OUTPUT
+    prior_named = root is not None and (root / "plan.json").is_file()
+    named = named_selection or args.command in ("catalog", "score", "status") or (
+        args.command in ("collect", "movie") and root is not None and (prior_named or root == MODEL_OUTPUT))
+    if (named and grid_selection) or (prior_named and not named):
+        raise ValueError(f"Named models and TOML campaigns use separate output directories. Check --output {root}.")
+    if root is None:
+        root = MODEL_OUTPUT if named else DEFAULT_OUTPUT
+    if args.command not in ("plan", "catalog", "status", "movie"):
+        validate_output_root(root)
+    if named:
+        return named_workflow(args, root)
+    if getattr(args, "wd_history_stride", None) is not None:
+        raise ValueError("--wd-history-stride applies to named WD continuation models.")
+    if getattr(args, "max_outputs", None) is None:
+        args.max_outputs = 25_000_000
     manifest_path = root / "campaign.json"
     manifest = None
-    if args.command == "collect" and manifest_path.exists():
+    if args.command == "movie" and not manifest_path.is_file():
+        raise ValueError(f"No saved campaign in {root}. Set --output to a completed campaign, "
+                         "or use --run-dir for a single saved integration.")
+    if args.command in ("collect", "movie") and manifest_path.exists():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if manifest.get("pilot_age_Myr") is not None:
-            raise ValueError("Collect production results from the campaign root.")
+            raise ValueError("Use the production campaign root. This directory contains pilots.")
     config = (manifest["config"] if manifest and args.config is None
               else load_config(args.config or DEFAULT_CONFIG))
     if getattr(args, "channel", None):
@@ -336,8 +486,27 @@ def main():
         raise ValueError("This config differs from the one used in the output directory.")
     settings = settings_for(config)
     jobs = build_jobs(config)
+    if args.command == "movie":
+        from make_movies import make_movies
+        jobs = select_jobs(jobs, suites=args.suite, cases=args.case, levels=args.level)
+        return make_movies(args, root=root, jobs=jobs)
     if args.command == "collect":
         from collect_results import collect_results
+        # Keep original job paths readable while reporting the same model identifiers
+        # through either entry point. User-defined grids keep their own table/case labels.
+        original = load_config()
+        original["solver"]["channel"] = config["solver"]["channel"]
+        if config == original:
+            from model_catalog import models
+            identities = {(j["legacy_suite"], j["legacy_case"], j["data_level"]): j
+                          for j in models() if j["legacy_suite"]}
+            for job in jobs:
+                identity = identities[job["suite"], job["case"], job["data_level"]]
+                for field in ("group", "model", "alias", "legacy_suite", "legacy_case"):
+                    job[field] = identity[field]
+        for job in jobs:
+            job["stellar"] = config["stellar"]
+        jobs = select_jobs(jobs, suites=args.suite, cases=args.case, levels=args.level)
         stats = collect_results(root, jobs, reference=args.compare)
         print(f"{stats['completed']} completed, {stats['pending']} pending, {stats['incomplete']} incomplete. "
               f"Results: {stats['csv']}")
@@ -357,6 +526,8 @@ def main():
                        history_stride=args.history_stride)
     if args.command == "plan":
         plan(jobs, settings, args.driver.expanduser() if args.driver else None, args.list)
+        if not grid_selection:
+            print("This is the original TOML campaign. Use plan --group all for every model in the catalogue.")
         return 0
     return simulate(args, root, config, jobs, settings)
 
